@@ -227,7 +227,7 @@ def average_model_results(results: Sequence[Parameters]) -> Parameters:
 
     Args:
         results: A non-empty sequence of
-            :external+lmfit:py:obj:`Parameters <lmfit.model.Parameters>` from the same model.
+            :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` from the same model.
 
     Returns:
         :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` of averaged
