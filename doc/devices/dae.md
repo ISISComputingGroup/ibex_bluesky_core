@@ -571,4 +571,4 @@ The default behaviour is to use the full time-of-flight range specified in the D
 
 ### {py:obj}`~ibex_bluesky_core.devices.simpledae.multi_roi_dae`
 
-### {py:obj}`~ibex_bluesky_core.simpledae.MultiRegionOfInterestReducer`
+### {py:obj}`~ibex_bluesky_core.devices.simpledae.MultiRegionOfInterestReducer`
