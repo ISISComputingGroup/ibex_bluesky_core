@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import scipp as sc
-from lmfit.model import ModelResult
+from lmfit import Parameters
 from numpy.ma.testutils import assert_close
 from uncertainties import ufloat, unumpy
 
@@ -181,31 +181,29 @@ def test_average_model_results_returns_correct(
         params = model.make_params(c1=m_value, c0=c_value)
         params["c1"].stderr = m_err
         params["c0"].stderr = c_err
-        res = ModelResult(model, params)
-        res.userkws = {"x": x}
-        results.append(res)
+        results.append(params)
 
     with mock.patch("ibex_bluesky_core.utils._average_values", side_effect=_sum_values):
         avg = utils.average_model_results(results)
 
-    assert isinstance(avg, ModelResult)
-    assert avg.model is model
+    assert isinstance(avg, Parameters)
+    assert avg is not results[0]
 
-    assert avg.params["c1"].value == pytest.approx(expected_m_value)
-    assert avg.params["c0"].value == pytest.approx(expected_c_value)
+    assert avg["c1"].value == pytest.approx(expected_m_value)
+    assert avg["c0"].value == pytest.approx(expected_c_value)
 
     if expected_m_err is None:
-        assert avg.params["c1"].stderr is None
+        assert avg["c1"].stderr is None
     else:
-        assert avg.params["c1"].stderr == pytest.approx(expected_m_err)
+        assert avg["c1"].stderr == pytest.approx(expected_m_err)
 
     if expected_c_err is None:
-        assert avg.params["c0"].stderr is None
+        assert avg["c0"].stderr is None
     else:
-        assert avg.params["c0"].stderr == pytest.approx(expected_c_err)
+        assert avg["c0"].stderr == pytest.approx(expected_c_err)
 
-    assert avg.best_values == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
-    assert avg.best_fit == pytest.approx(expected_m_value * x + expected_c_value)
+    assert avg.valuesdict() == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
+    assert model.eval(avg, x=x) == pytest.approx(expected_m_value * x + expected_c_value)
 
 
 def test_average_model_results_missing():
@@ -218,6 +216,4 @@ def test_average_model_results_diff_models():
     modelb = Gaussian.model()
 
     with pytest.raises(ValueError, match="Results must come from the same model"):
-        utils.average_model_results(
-            [ModelResult(modela, modela.make_params()), ModelResult(modelb, modelb.make_params())]
-        )
+        utils.average_model_results([modela.make_params(), modelb.make_params()])

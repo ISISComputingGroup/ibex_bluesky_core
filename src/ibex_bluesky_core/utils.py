@@ -24,7 +24,6 @@ __all__ = [
 ]
 
 from lmfit import Parameters
-from lmfit.model import ModelResult
 
 T = TypeVar("T", sc.Variable, sc.DataArray)
 
@@ -219,16 +218,19 @@ def _average_values(values: list[float], errs: list[float | None]) -> tuple[floa
     return float(mean.value), math.sqrt(mean.variance)
 
 
-def average_model_results(results: Sequence[ModelResult]) -> ModelResult:
-    """Plain average of any number of fits of the same model into a single ModelResult.
+def average_model_results(results: Sequence[Parameters]) -> Parameters:
+    """Plain average of the parameters of any number of fits of the same model.
 
     (r_1 + r_2 + ... + r_n) / n = c
+
+    The averaged curve can be evaluated using ``results[0].model.eval(params, x=...)``.
+
     Args:
         results: A non-empty sequence of
-        :external+lmfit:py:obj:`ModelResult <lmfit.model.ModelResult>` from the same model.
+            :external+lmfit:py:obj:`Parameters <lmfit.model.Parameters>` from the same model.
 
     Returns:
-        c: :external+lmfit:py:obj:`ModelResult <lmfit.model.ModelResult>` of averaged
+        :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` of averaged
         model parameters with propagated error margins.
 
     """
@@ -236,19 +238,15 @@ def average_model_results(results: Sequence[ModelResult]) -> ModelResult:
         raise ValueError("At least one result is required")
 
     first = results[0]
-    if any(r.model.param_names != first.model.param_names for r in results):
+    if any(r.keys() != first.keys() for r in results):
         raise ValueError("Results must come from the same model")
 
-    params: Parameters = first.params.copy()
-    for name in first.model.param_names:
+    params: Parameters = first.copy()
+    for name in first:
         value, stderr = _average_values(
-            [r.params[name].value for r in results],
-            [r.params[name].stderr for r in results],
+            [r[name].value for r in results],
+            [r[name].stderr for r in results],
         )
         params[name].set(value=value)
         params[name].stderr = stderr
-
-    avg = ModelResult(first.model, params)
-    avg.best_values = params.valuesdict()
-    avg.best_fit = first.model.eval(params, **first.userkws)  # pyright: ignore
-    return avg
+    return params
