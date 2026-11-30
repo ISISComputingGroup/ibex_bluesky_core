@@ -566,3 +566,9 @@ or wavelength bounds (using {py:obj}`~ibex_bluesky_core.devices.simpledae.wavele
 {py:obj}`~ibex_bluesky_core.devices.simpledae.MonitorNormalizer`
 additionally accepts a `monitor_summer` argument, with equivalent functionality.
 The default behaviour is to use the full time-of-flight range specified in the DAE configuration in IBEX.
+
+## Multi-Region-of-Interest Acquisition
+
+### {py:obj}`~ibex_bluesky_core.devices.simpledae.multi_roi_dae`
+
+### {py:obj}`~ibex_bluesky_core.simpledae.MultiRegionOfInterestReducer`
