@@ -1,4 +1,3 @@
-# pyright: reportMissingParameterType=false
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,7 +9,6 @@ from ibex_bluesky_core.devices.simpledae import (
     GoodFramesWaiter,
     GoodUahWaiter,
     MonitorNormalizer,
-    MultiRegionOfInterestReducer,
     PeriodGoodFramesNormalizer,
     PeriodGoodFramesWaiter,
     PeriodPerPointController,
@@ -20,7 +18,6 @@ from ibex_bluesky_core.devices.simpledae import (
     Waiter,
     check_dae_strategies,
     monitor_normalising_dae,
-    multi_roi_dae,
 )
 
 
@@ -148,26 +145,6 @@ async def test_monitor_normalising_dae_sets_up_single_period_correctly():
     assert isinstance(dae.waiter, GoodFramesWaiter)
     assert await dae.waiter.finish_wait_at.get_value() == frames
     assert isinstance(dae.controller, RunPerPointController)
-
-
-@pytest.mark.parametrize(
-    ("periods", "controller_type"),
-    [(True, PeriodPerPointController), (False, RunPerPointController)],
-)
-async def test_multi_roi_dae_sets_up_rois_and_controller(periods, controller_type):
-    rois = {"a": [1, 2], "b": [3, 4]}
-    with patch("ibex_bluesky_core.devices.simpledae.get_pv_prefix"):
-        dae = multi_roi_dae(rois=rois, frames=300, periods=periods)
-
-    assert isinstance(dae.controller, controller_type)
-    assert isinstance(dae.waiter, PeriodGoodFramesWaiter)
-    assert await dae.waiter.finish_wait_at.get_value() == 300
-    assert isinstance(dae.reducer, MultiRegionOfInterestReducer)
-    assert list(dae.reducer.detector_rois) == ["a", "b"]
-    assert dae.reducer.a.name == "roi_a"
-    assert dae.reducer.a_err.name == "roi_a_err"
-    assert dae.reducer.b.name == "roi_b"
-    assert dae.reducer.b_err.name == "roi_b_err"
 
 
 async def test_dae_checking_signal_raises_if_readback_differs():

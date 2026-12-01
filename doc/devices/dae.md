@@ -567,8 +567,24 @@ or wavelength bounds (using {py:obj}`~ibex_bluesky_core.devices.simpledae.wavele
 additionally accepts a `monitor_summer` argument, with equivalent functionality.
 The default behaviour is to use the full time-of-flight range specified in the DAE configuration in IBEX.
 
-## Multi-Region-of-Interest Acquisition
-
-### {py:obj}`~ibex_bluesky_core.devices.simpledae.multi_roi_dae`
+## Multiple Region-of-Interest Data Reduction
 
 ### {py:obj}`~ibex_bluesky_core.devices.simpledae.MultiRegionOfInterestReducer`
+
+This reducer allows for the acquisition of data from more than one region of interest (ROI) on a detector. It sees that you can specify groups of detector pixels against names, which will then have their summed counts published.
+
+```python
+reducer = MultiRegionOfInterestReducer(detector_spectra_rois={"a": [1,2,3], "b": [4,5,6]})
+...
+reducer.a
+>>> <ophyd_async.core._signal.SignalR object at ...>
+```
+
+Each ROI variance is also published under its own signal.
+```python
+...
+reducer.a_err
+>>> <ophyd_async.core._signal.SignalR object at ...>
+```
+
+These are then published by the parent DAE class under `dae.roi_{roi_name}` and `dae.roi_{roi_name}_err` respectively.

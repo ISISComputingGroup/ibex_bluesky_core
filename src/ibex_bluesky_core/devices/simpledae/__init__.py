@@ -1,7 +1,6 @@
 """High-level bluesky device interface to the DAE for 'typical' measurements."""
 
 import logging
-from collections.abc import Mapping, Sequence
 from typing import Generic
 
 from bluesky.protocols import Triggerable
@@ -76,7 +75,6 @@ __all__ = [
     "Waiter",
     "check_dae_strategies",
     "monitor_normalising_dae",
-    "multi_roi_dae",
     "sum_spectra",
     "tof_bounded_spectra",
     "wavelength_bounded_spectra",
@@ -230,53 +228,6 @@ def monitor_normalising_dae(
 
     dae.reducer.intensity.set_name("intensity")
     dae.reducer.intensity_stddev.set_name("intensity_stddev")
-    return dae
-
-
-def multi_roi_dae(
-    *,
-    rois: Mapping[str, Sequence[int]],
-    frames: int,
-    periods: bool = True,
-    save_run: bool = False,
-) -> SimpleDae[
-    PeriodPerPointController | RunPerPointController,
-    PeriodGoodFramesWaiter,
-    MultiRegionOfInterestReducer,
-]:
-    """Create a :py:obj:`SimpleDae` which sums counts in several ROIs and waits for frames.
-
-    This is a shortcut to reduce code in plans which fit several regions of interest,
-    such as :py:obj:`ibex_bluesky_core.plans.rocking_scan`.
-
-    Args:
-        rois: a mapping of ROI names to the detector pixels in each ROI. Each ROI's
-            signals are named ``roi_<name>`` and ``roi_<name>_err``.
-        frames: number of frames to wait for.
-        periods: whether or not to use software periods.
-        save_run: whether or not to save the run of the DAE.
-
-    """
-    controller = (
-        PeriodPerPointController(save_run=save_run)
-        if periods
-        else RunPerPointController(save_run=save_run)
-    )
-    dae: SimpleDae[
-        PeriodPerPointController | RunPerPointController,
-        PeriodGoodFramesWaiter,
-        MultiRegionOfInterestReducer,
-    ] = SimpleDae(
-        prefix=get_pv_prefix(),
-        controller=controller,
-        waiter=PeriodGoodFramesWaiter(frames),
-        reducer=MultiRegionOfInterestReducer(detector_spectra_rois=rois),
-    )
-
-    for roi_name in rois:
-        getattr(dae.reducer, roi_name).set_name(f"roi_{roi_name}")
-        getattr(dae.reducer, f"{roi_name}_err").set_name(f"roi_{roi_name}_err")
-
     return dae
 
 

@@ -1,16 +1,11 @@
 # pyright: reportMissingParameterType=false
 import functools
 from typing import Any
-from unittest import mock
 from unittest.mock import patch
 
-import bluesky.plan_stubs as bps
 import bluesky.utils
-import matplotlib.pyplot as plt
-import numpy as np
 import pytest
-from bluesky.preprocessors import run_decorator, subs_wrapper
-from lmfit import Parameters
+from bluesky.preprocessors import run_decorator
 from ophyd_async.core import callback_on_mock_put, get_mock_put, set_mock_value
 from ophyd_async.plan_stubs import ensure_connected
 from ophyd_async.sim import SimMotor
@@ -31,9 +26,7 @@ from ibex_bluesky_core.plans import (
     _set_up_fields_and_icc,
     adaptive_scan,
     motor_adaptive_scan,
-    motor_rocking_scan,
     motor_scan,
-    rocking_scan,
     scan,
 )
 
@@ -62,36 +55,6 @@ def test_scan_motor_creates_block_device_and_dae(RE):
         assert isinstance(scan.call_args[1]["dae"], SimpleDae)
         assert isinstance(scan.call_args[1]["block"], BlockRw)
         assert scan.call_args[1]["block"].name == block_name
-
-
-def test_motor_rocking_scan_creates_block_device_and_dae(RE):
-    prefix = "UNITTEST:"
-    block_name = "some_block"
-    model = Gaussian().fit()
-    with (
-        patch("ibex_bluesky_core.devices.block.get_pv_prefix", return_value=prefix),
-        patch("ibex_bluesky_core.devices.simpledae.get_pv_prefix", return_value=prefix),
-        patch("ibex_bluesky_core.plans.rocking_scan") as scan,
-    ):
-        RE(
-            motor_rocking_scan(
-                block_name=block_name,
-                start=0,
-                stop=2,
-                num=3,
-                frames=200,
-                rois={"a": [1, 2], "b": [3, 4]},
-                model=model,
-            )
-        )
-    scan.assert_called_once()
-    kwargs = scan.call_args.kwargs
-    assert isinstance(kwargs["dae"].reducer, MultiRegionOfInterestReducer)
-    assert list(kwargs["dae"].reducer.detector_rois) == ["a", "b"]
-    assert isinstance(kwargs["block"], BlockRw)
-    assert kwargs["block"].name == block_name
-    assert kwargs["model"] is model
-    assert (kwargs["start"], kwargs["stop"], kwargs["num"]) == (0, 2, 3)
 
 
 def test_adaptive_scan_motor_creates_block_device_and_dae(RE):
@@ -400,96 +363,18 @@ async def test_polling_plan_drops_readable_updates_if_no_new_motor_position(RE):
     assert all(readable == 10 for motor, readable in [x.values() for x in captured_events])
 
 
-DETECTOR_SPECTRA_ROIS = {"a": [1, 2, 3], "b": [4, 5, 6], "c": [7, 8, 9]}
-
-
-@pytest.fixture
-async def roi_dae():
-    roi_dae = SimpleDae(
-        prefix="unittest:",
-        name="dae",
-        controller=mock.MagicMock(spec=PeriodPerPointController),
-        waiter=Waiter(),
-        reducer=MultiRegionOfInterestReducer(detector_spectra_rois=DETECTOR_SPECTRA_ROIS),
-    )
-    await roi_dae.connect(mock=True)
-    return roi_dae
-
-
-def _fake_call_qt_aware(func, *args, **kwargs):
-    yield from bps.null()
-    return None, np.empty((kwargs.get("nrows", 0), 1), dtype=object)
-
-
-def _run_rocking_scan(RE, roi_dae, fit_params, avg_method):
+def test_set_up_fields_and_icc_calls_isis_callbacks_using_roi_name(dae):
     rotation = BlockRw(float, prefix="unittest:", block_name="rotation")
-    model = Gaussian.fit()
-    callbacks = []
-
-    def _fake_icc(*args, roi_name):
-        cb = mock.MagicMock()
-        cb.live_fit.result.params = fit_params[roi_name]
-        cb.subs = [cb.live_fit]
-        callbacks.append(cb)
-        return cb
-
-    with (
-        patch("ibex_bluesky_core.plans.ensure_connected", return_value=bps.null()) as connect,
-        patch("ibex_bluesky_core.plans.call_qt_aware", side_effect=_fake_call_qt_aware) as qt,
-        patch("ibex_bluesky_core.plans._set_up_fields_and_icc", side_effect=_fake_icc) as icc,
-        patch("ibex_bluesky_core.plans.subs_wrapper", wraps=subs_wrapper) as subs,
-        patch("bluesky.plans.scan") as mock_scan,
-    ):
-        plan = rocking_scan(roi_dae, rotation, -1, 1, 21, model=model, average_method=avg_method)
-        result = RE(plan).plan_result
-
-    connect.assert_called_once_with(roi_dae, rotation)
-    assert qt.call_args_list == [
-        mock.call(plt.close, "all"),
-        mock.call(plt.subplots, nrows=len(DETECTOR_SPECTRA_ROIS), squeeze=False),
-    ]
-    assert icc.call_args_list == [
-        mock.call(rotation, roi_dae, model, True, False, None, roi_name=name)
-        for name in DETECTOR_SPECTRA_ROIS
-    ]
-    assert subs.call_args.args[1] == [cb.live_fit for cb in callbacks]
-    mock_scan.assert_called_once_with([roi_dae], rotation, -1, 1, num=21, md={})
-    assert result["callbacks"] == dict(zip(DETECTOR_SPECTRA_ROIS, callbacks, strict=True))
-    return result
-
-
-def test_rocking_scan_averages_fits_when_all_fits_succeed(RE, roi_dae):
-    fit_params = {name: mock.MagicMock(spec=Parameters) for name in DETECTOR_SPECTRA_ROIS}
-    average_method = mock.MagicMock(return_value=mock.MagicMock(spec=Parameters))
-
-    result = _run_rocking_scan(RE, roi_dae, fit_params, average_method)
-
-    average_method.assert_called_once_with(list(fit_params.values()))
-    assert result["fit_avg"] is average_method.return_value
-
-
-def test_rocking_scan_fit_avg_is_none_when_any_fit_fails(RE, roi_dae, caplog):
-    fit_params = {name: mock.MagicMock(spec=Parameters) for name in DETECTOR_SPECTRA_ROIS}
-    fit_params["b"] = None  # pyright: ignore
-    average_method = mock.MagicMock()
-
-    result = _run_rocking_scan(RE, roi_dae, fit_params, average_method)
-
-    average_method.assert_not_called()
-    assert result["fit_avg"] is None
-    assert [m for m in caplog.messages if m.startswith("Fit for ROI")] == ["Fit for ROI 'b' failed"]
-
-
-def test_set_up_fields_and_icc_calls_isis_callbacks_using_roi_name(roi_dae):
-    rotation = BlockRw(float, prefix="unittest:", block_name="rotation")
+    reducer = MultiRegionOfInterestReducer(detector_spectra_rois={"a": [1]})
+    dae.reducer = reducer
 
     with patch("ibex_bluesky_core.plans.ISISCallbacks") as mock_callbacks:
-        _set_up_fields_and_icc(rotation, roi_dae, None, False, False, None, roi_name="a")
+        _set_up_fields_and_icc(rotation, dae, None, False, False, None, roi_name="a")
 
     kwargs = mock_callbacks.call_args.kwargs
     assert kwargs["x"] == "rotation"
-    assert kwargs["y"] == roi_dae.reducer.a.name
-    assert kwargs["yerr"] == roi_dae.reducer.a_err.name
+    assert kwargs["y"] == dae.reducer.a.name
+    assert kwargs["yerr"] == dae.reducer.a_err.name
     assert kwargs["live_fit_logger_postfix"] == "_a"
     assert kwargs["human_readable_file_postfix"] == "_a"
     assert kwargs["plot_png_postfix"] == "_a"
