@@ -573,7 +573,7 @@ The default behaviour is to use the full time-of-flight range specified in the D
 
 This reducer allows for the acquisition of data from more than one region of interest (ROI) on a detector. It sees that you can specify groups of detector pixels against names, which will then have their summed counts published.
 
-```python
+```
 reducer = MultiRegionOfInterestReducer(detector_spectra_rois={"a": [1,2,3], "b": [4,5,6]})
 ...
 reducer.a
@@ -581,7 +581,7 @@ reducer.a
 ```
 
 Each ROI variance is also published under its own signal.
-```python
+```
 ...
 reducer.a_err
 >>> <ophyd_async.core._signal.SignalR object at ...>
