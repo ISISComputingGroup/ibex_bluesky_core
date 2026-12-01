@@ -588,3 +588,140 @@ reducer.a_err
 ```
 
 These are then published by the parent DAE class under `dae.roi_{roi_name}` and `dae.roi_{roi_name}_err` respectively.
+
+### {py:obj}`~ibex_bluesky_core.devices.simpledae.multi_roi_dae`
+
+Creates a generic `SimpleDae` which uses the `MultiRegionOfInterestReducer`. It sums counts in several ROIs and waits for frames. This is a shortcut to reduce code in plans which fit several regions of interest. Example usage:
+
+```python
+dae = multi_roi_dae(
+        rois={"left": [3, 4, 5], "right": [9, 10, 11]},
+        frames=500,
+        periods=True,
+        save_run=False,
+    )
+```
+
+### Recipe: rocking scan
+
+A rocking scan moves a block (for example, a sample rotation) through a range, fits the same model to
+each ROI independently, and then averages the fits using
+{py:obj}`~ibex_bluesky_core.utils.average_model_results`.
+
+To add another ROI, add it to `rois`, add an axes to the `plt.subplots` call, and add another
+{py:obj}`~ibex_bluesky_core.callbacks.ISISCallbacks` like `icc_right`.
+
+<details>
+<summary>Click to show example code</summary>
+
+```python
+import logging
+from collections.abc import Callable, Generator, Sequence
+from typing import Any
+
+import bluesky.plan_stubs as bps
+import bluesky.plans as bp
+import matplotlib.pyplot as plt
+from bluesky.preprocessors import subs_wrapper
+from bluesky.utils import Msg
+from lmfit import Parameters
+from ophyd_async.plan_stubs import ensure_connected
+
+from ibex_bluesky_core.callbacks import ISISCallbacks
+from ibex_bluesky_core.devices.block import block_rw
+from ibex_bluesky_core.devices.simpledae import SimpleDae, multi_roi_dae
+from ibex_bluesky_core.fitting import FitMethod, Gaussian
+from ibex_bluesky_core.plan_stubs import call_qt_aware
+from ibex_bluesky_core.utils import average_model_results
+
+logger = logging.getLogger(__name__)
+
+
+def rocking_plan() -> Generator[Msg, None, None]:
+    start = -1.0
+    stop = 1.0
+    num = 21
+    model = Gaussian.fit()
+
+    fit_avg = yield from rocking_scan(start, stop, num, model=model)
+
+    if fit_avg is not None:
+        logger.info("Average fit:\n%s", fit_avg.pretty_repr())
+
+
+def rocking_scan(
+    start: float,
+    stop: float,
+    num: int,
+    *,
+    model: FitMethod,
+    rel: bool = True,
+    frames: int = 500,
+    periods: bool = True,
+    save_run: bool = False,
+    average_method: Callable[[Sequence[Parameters]], Parameters] = average_model_results,
+) -> Generator[Msg, None, Parameters | None]:
+    dae = multi_roi_dae(
+        rois={"left": [3, 4, 5], "right": [9, 10, 11]},
+        frames=frames,
+        periods=periods,
+        save_run=save_run,
+    )
+    block = block_rw(float, "theta")
+
+    yield from ensure_connected(dae, block)
+    yield from bps.mv(dae.number_of_periods, num if periods else 1)
+
+    yield from call_qt_aware(plt.close, "all")
+    _, (ax_left, ax_right) = yield from call_qt_aware(plt.subplots, nrows=2)
+
+    if periods:
+        extra_fields = [dae.period_num.name]
+    elif save_run:
+        extra_fields = [dae.controller.run_number.name]
+    else:
+        extra_fields = []
+
+    # The left callbacks write the table, file and PNG for both ROIs.
+    icc_left = ISISCallbacks(
+        x=block.name,
+        y=dae.reducer.left.name,
+        yerr=dae.reducer.left_err.name,
+        measured_fields=[*extra_fields, dae.reducer.right.name, dae.reducer.right_err.name],
+        fit=model,
+        ax=ax_left,
+        live_fit_logger_postfix="_left",
+    )
+    icc_right = ISISCallbacks(
+        x=block.name,
+        y=dae.reducer.right.name,
+        yerr=dae.reducer.right_err.name,
+        fit=model,
+        ax=ax_right,
+        live_fit_logger_postfix="_right",
+        add_table_cb=False,
+        add_human_readable_file_cb=False,
+        save_plot_to_png=False,
+    )
+    callbacks = {"left": icc_left, "right": icc_right}
+
+    plan = bp.rel_scan if rel else bp.scan
+    yield from subs_wrapper(
+        plan([dae], block, start, stop, num=num),
+        [sub for icc in callbacks.values() for sub in icc.subs],
+    )
+
+    fits: dict[str, Parameters] = {}
+    for roi_name, icc in callbacks.items():
+        result = icc.live_fit.result
+        if result is None or result.params is None:
+            logger.warning("Fit for ROI '%s' failed", roi_name)
+        else:
+            fits[roi_name] = result.params
+    fit_avg = average_method(list(fits.values())) if fits else None
+
+    logger.info("Finished rocking scan, fits = %s, avg = %s", fits, fit_avg)
+    return fit_avg
+```
+
+</details>
