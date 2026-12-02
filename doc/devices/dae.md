@@ -595,11 +595,11 @@ Creates a generic `SimpleDae` which uses the `MultiRegionOfInterestReducer`. It 
 
 ```python
 dae = multi_roi_dae(
-        rois={"left": [3, 4, 5], "right": [9, 10, 11]},
-        frames=500,
-        periods=True,
-        save_run=False,
-    )
+    rois={"left": [3, 4, 5], "right": [9, 10, 11]},
+    frames=500,
+    periods=True,
+    save_run=False,
+)
 ```
 
 ### Recipe: rocking scan
