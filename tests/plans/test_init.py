@@ -14,7 +14,6 @@ from ibex_bluesky_core.devices.block import BlockMot, BlockR, BlockRw
 from ibex_bluesky_core.devices.simpledae import (
     Controller,
     MonitorNormalizer,
-    MultiRegionOfInterestReducer,
     PeriodPerPointController,
     RunPerPointController,
     SimpleDae,
@@ -23,7 +22,6 @@ from ibex_bluesky_core.devices.simpledae import (
 from ibex_bluesky_core.fitting import Gaussian
 from ibex_bluesky_core.plan_stubs import polling_plan
 from ibex_bluesky_core.plans import (
-    _set_up_fields_and_icc,
     adaptive_scan,
     motor_adaptive_scan,
     motor_scan,
@@ -361,20 +359,3 @@ async def test_polling_plan_drops_readable_updates_if_no_new_motor_position(RE):
     )
 
     assert all(readable == 10 for motor, readable in [x.values() for x in captured_events])
-
-
-def test_set_up_fields_and_icc_calls_isis_callbacks_using_roi_name(dae):
-    rotation = BlockRw(float, prefix="unittest:", block_name="rotation")
-    reducer = MultiRegionOfInterestReducer(detector_spectra_rois={"a": [1]})
-    dae.reducer = reducer
-
-    with patch("ibex_bluesky_core.plans.ISISCallbacks") as mock_callbacks:
-        _set_up_fields_and_icc(rotation, dae, None, False, False, None, roi_name="a")
-
-    kwargs = mock_callbacks.call_args.kwargs
-    assert kwargs["x"] == "rotation"
-    assert kwargs["y"] == dae.reducer.a.name
-    assert kwargs["yerr"] == dae.reducer.a_err.name
-    assert kwargs["live_fit_logger_postfix"] == "_a"
-    assert kwargs["human_readable_file_postfix"] == "_a"
-    assert kwargs["plot_png_postfix"] == "_a"

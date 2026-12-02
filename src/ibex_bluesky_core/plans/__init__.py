@@ -94,43 +94,26 @@ def scan(  # ruff:ignore[too-many-arguments]
     return icc
 
 
-def _set_up_fields_and_icc(  # ruff:ignore[too-many-arguments]
+def _set_up_fields_and_icc(
     block: NamedMovable[Any],
     dae: "SimpleDae",
     model: FitMethod | None,
     periods: bool,
     save_run: bool,
-    ax: Axes | None = None,
-    *,
-    roi_name: str | None = None,
+    ax: Axes,
 ) -> ISISCallbacks:
     fields = [block.name]
-
     if periods:
         fields.append(dae.period_num.name)  # type: ignore
     elif save_run:
         fields.append(dae.controller.run_number.name)  # type: ignore
-
-    if roi_name is None:
-        y = dae.reducer.intensity  # type: ignore
-        yerr = dae.reducer.intensity_stddev  # type: ignore
-        postfix = ""
-
-    else:
-        y = getattr(dae.reducer, roi_name)
-        yerr = getattr(dae.reducer, f"{roi_name}_err")
-        postfix = f"_{roi_name}"
-
     return ISISCallbacks(
-        y=y.name,
-        yerr=yerr.name,
+        y=dae.reducer.intensity.name,  # type: ignore
+        yerr=dae.reducer.intensity_stddev.name,  # type: ignore
         x=block.name,
         measured_fields=fields,
         fit=model,
         ax=ax,
-        live_fit_logger_postfix=postfix,
-        human_readable_file_postfix=postfix,
-        plot_png_postfix=postfix,
     )
 
 
