@@ -1,10 +1,15 @@
 # pyright: reportMissingParameterType=false
+import typing
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 import scipp as sc
+from lmfit import Parameters
 from uncertainties import ufloat, unumpy
 
+from ibex_bluesky_core import utils
+from ibex_bluesky_core.fitting import Gaussian, Linear
 from ibex_bluesky_core.utils import (
     calculate_polarisation,
     centred_pixel,
@@ -105,3 +110,89 @@ def test_polarisation_arrays_of_different_sizes():
         expected_exception=ValueError, match=r"Dimensions/shape of a and b must match."
     ):
         calculate_polarisation(var_a, var_b)
+
+
+def _sum_values(values: list[float], errs: list[float | None]) -> tuple[float, float | None]:
+    if any(e is None for e in errs):
+        return sum(values), None
+    return sum(values), sum(typing.cast("list[float]", errs))
+
+
+@pytest.mark.parametrize(
+    ("m", "c", "expected_m", "expected_c"),
+    [
+        (
+            ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7]),
+            ([4.0, 5.0, 6.0], [0.1, 0.2, 0.3]),
+            (2.0, 0.122),
+            (5.0, 0.015),
+        ),
+        (
+            ([1.0, 2.0, 3.0], [0.5, None, 0.5]),
+            ([4.0, 5.0, 6.0], [0.1, 0.2, 0.3]),
+            (2.0, None),
+            (5.0, 0.015),
+        ),
+        (
+            ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7]),
+            ([4.0, 5.0, 6.0], [None, 0.2, 0.3]),
+            (2.0, 0.122),
+            (5.0, None),
+        ),
+    ],
+)
+def test_average_model_results_returns_correct(
+    m: tuple[list[float], list[float | None]],
+    c: tuple[list[float], list[float | None]],
+    expected_m: tuple[float, float | None],
+    expected_c: tuple[float, float | None],
+):
+    m_values, m_errs = m
+    c_values, c_errs = c
+    expected_m_value, expected_m_err = expected_m
+    expected_c_value, expected_c_err = expected_c
+
+    model = Linear.model()
+    x = np.array([0.0, 1.0, 2.0, 3.0])
+
+    results = []
+    for m_value, m_err, c_value, c_err in zip(m_values, m_errs, c_values, c_errs, strict=True):
+        params = model.make_params(c1=m_value, c0=c_value)
+        params["c1"].stderr = m_err
+        params["c0"].stderr = c_err
+        results.append(params)
+
+    if expected_c_err is None or expected_m_err is None:
+        with pytest.raises(
+            expected_exception=ValueError,
+            match=r"The number of values and stderr values do not match.",
+        ):
+            utils.average_model_results(results)
+
+    else:
+        avg = utils.average_model_results(results)
+
+        assert isinstance(avg, Parameters)
+        assert avg is not results[0]
+
+        assert avg["c1"].value == pytest.approx(expected_m_value)
+        assert avg["c0"].value == pytest.approx(expected_c_value)
+
+        assert avg["c1"].stderr == pytest.approx(expected_m_err, abs=1e-3)
+        assert avg["c0"].stderr == pytest.approx(expected_c_err, abs=1e-3)
+
+        assert avg.valuesdict() == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
+        assert model.eval(avg, x=x) == pytest.approx(expected_m_value * x + expected_c_value)
+
+
+def test_average_model_results_missing():
+    with pytest.raises(ValueError, match="At least one result is required"):
+        utils.average_model_results([])
+
+
+def test_average_model_results_diff_models():
+    modela = Linear.model()
+    modelb = Gaussian.model()
+
+    with pytest.raises(ValueError, match="Results must come from the same model"):
+        utils.average_model_results([modela.make_params(), modelb.make_params()])

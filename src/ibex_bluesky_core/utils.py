@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import typing
+from collections.abc import Sequence
 from typing import Any, Protocol, TypeVar
 
 import matplotlib
@@ -13,12 +15,16 @@ from bluesky.protocols import NamedMovable, Readable
 
 __all__ = [
     "NamedReadableAndMovable",
+    "average_model_results",
     "calculate_polarisation",
     "center_of_mass_of_area_under_curve",
     "centred_pixel",
     "get_pv_prefix",
     "is_matplotlib_backend_qt",
 ]
+
+from lmfit import Parameter, Parameters
+from scipp import Variable
 
 T = TypeVar("T", sc.Variable, sc.DataArray)
 
@@ -197,3 +203,53 @@ def calculate_polarisation(
     polarisation.variances = (partial_a**2 * a.variances) + (partial_b**2 * b.variances)
 
     return polarisation
+
+
+def _average_values(values: list[Parameter]) -> Variable:
+    v = typing.cast(list[float], [p.value for p in values])
+    e = typing.cast(list[float], [p.stderr**2 for p in values if p.stderr is not None])
+
+    if len(v) != len(e):
+        raise ValueError("The number of values and stderr values do not match.")
+
+    return sc.mean(
+        sc.array(
+            dims=["i"],
+            values=v,
+            variances=e,
+        )
+    )
+
+
+def average_model_results(results: Sequence[Parameters]) -> Parameters:
+    """Plain average of the parameters of any number of fits of the same model.
+
+    (r_1 + r_2 + ... + r_n) / n = c
+
+    The averaged curve can be evaluated using ``results[0].model.eval(params, x=...)``.
+
+    Args:
+        results: A non-empty sequence of
+            :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` from the same model.
+
+    Returns:
+        :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` of averaged
+        model parameters with propagated uncertainties. The uncertainty propagation assumes
+        uncorrelated errors, i.e. that the models are fitting non-overlapping datasets.
+
+    """
+    if not results:
+        raise ValueError("At least one result is required")
+
+    first = results[0]
+    if any(r.keys() != first.keys() for r in results):
+        raise ValueError("Results must come from the same model")
+
+    params: Parameters = first.copy()
+    for name in first:
+        value = _average_values(
+            [r[name] for r in results],
+        )
+        params[name].set(value=value.value)
+        params[name].stderr = value.variance
+    return params
