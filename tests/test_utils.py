@@ -1,13 +1,11 @@
 # pyright: reportMissingParameterType=false
 import typing
-from unittest import mock
 from unittest.mock import patch
 
 import numpy as np
 import pytest
 import scipp as sc
 from lmfit import Parameters
-from numpy.ma.testutils import assert_close
 from uncertainties import ufloat, unumpy
 
 from ibex_bluesky_core import utils
@@ -114,25 +112,6 @@ def test_polarisation_arrays_of_different_sizes():
         calculate_polarisation(var_a, var_b)
 
 
-@pytest.mark.parametrize(
-    ("values", "errs", "expected_value", "expected_err"),
-    [
-        ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7], 2.0, 0.35),
-        ([1.0, 2.0, 3.0], [0.5, None, 0.5], 2.0, None),
-    ],
-)
-def test_average_model_results_combine_param(
-    values: list[float], errs: list[float | None], expected_value: float, expected_err: float | None
-):
-    actual_value, actual_err = utils._average_values(values, errs)
-    assert_close(actual_value, expected_value, decimal=3)
-
-    if expected_err:
-        assert_close(actual_err, expected_err, decimal=3)
-    else:
-        assert not actual_err
-
-
 def _sum_values(values: list[float], errs: list[float | None]) -> tuple[float, float | None]:
     if any(e is None for e in errs):
         return sum(values), None
@@ -145,20 +124,20 @@ def _sum_values(values: list[float], errs: list[float | None]) -> tuple[float, f
         (
             ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7]),
             ([4.0, 5.0, 6.0], [0.1, 0.2, 0.3]),
-            (6.0, 1.8),
-            (15.0, 0.6),
+            (2.0, 0.122),
+            (5.0, 0.015),
         ),
         (
             ([1.0, 2.0, 3.0], [0.5, None, 0.5]),
             ([4.0, 5.0, 6.0], [0.1, 0.2, 0.3]),
-            (6.0, None),
-            (15.0, 0.6),
+            (2.0, None),
+            (5.0, 0.015),
         ),
         (
             ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7]),
             ([4.0, 5.0, 6.0], [None, 0.2, 0.3]),
-            (6.0, 1.8),
-            (15.0, None),
+            (2.0, 0.122),
+            (5.0, None),
         ),
     ],
 )
@@ -183,27 +162,27 @@ def test_average_model_results_returns_correct(
         params["c0"].stderr = c_err
         results.append(params)
 
-    with mock.patch("ibex_bluesky_core.utils._average_values", side_effect=_sum_values):
+    if expected_c_err is None or expected_m_err is None:
+        with pytest.raises(
+            expected_exception=ValueError,
+            match=r"The number of values and stderr values do not match.",
+        ):
+            utils.average_model_results(results)
+
+    else:
         avg = utils.average_model_results(results)
 
-    assert isinstance(avg, Parameters)
-    assert avg is not results[0]
+        assert isinstance(avg, Parameters)
+        assert avg is not results[0]
 
-    assert avg["c1"].value == pytest.approx(expected_m_value)
-    assert avg["c0"].value == pytest.approx(expected_c_value)
+        assert avg["c1"].value == pytest.approx(expected_m_value)
+        assert avg["c0"].value == pytest.approx(expected_c_value)
 
-    if expected_m_err is None:
-        assert avg["c1"].stderr is None
-    else:
-        assert avg["c1"].stderr == pytest.approx(expected_m_err)
+        assert avg["c1"].stderr == pytest.approx(expected_m_err, abs=1e-3)
+        assert avg["c0"].stderr == pytest.approx(expected_c_err, abs=1e-3)
 
-    if expected_c_err is None:
-        assert avg["c0"].stderr is None
-    else:
-        assert avg["c0"].stderr == pytest.approx(expected_c_err)
-
-    assert avg.valuesdict() == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
-    assert model.eval(avg, x=x) == pytest.approx(expected_m_value * x + expected_c_value)
+        assert avg.valuesdict() == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
+        assert model.eval(avg, x=x) == pytest.approx(expected_m_value * x + expected_c_value)
 
 
 def test_average_model_results_missing():

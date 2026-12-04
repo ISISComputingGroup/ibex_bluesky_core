@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import math
 import os
+import typing
 from collections.abc import Sequence
 from typing import Any, Protocol, TypeVar
 
@@ -23,7 +23,8 @@ __all__ = [
     "is_matplotlib_backend_qt",
 ]
 
-from lmfit import Parameters
+from lmfit import Parameter, Parameters
+from scipp import Variable
 
 T = TypeVar("T", sc.Variable, sc.DataArray)
 
@@ -204,18 +205,20 @@ def calculate_polarisation(
     return polarisation
 
 
-def _average_values(values: list[float], errs: list[float | None]) -> tuple[float, float | None]:
-    if any(e is None for e in errs):
-        return sum(values) / len(values), None
+def _average_values(values: list[Parameter]) -> Variable:
+    v = typing.cast(list[float], [p.value for p in values])
+    e = typing.cast(list[float], [p.stderr**2 for p in values if p.stderr is not None])
 
-    params = sc.array(
-        dims=["fit"],
-        values=values,
-        variances=[e**2 for e in errs if e is not None],
-        dtype="float64",
+    if len(v) != len(e):
+        raise ValueError("The number of values and stderr values do not match.")
+
+    return sc.mean(
+        sc.array(
+            dims=["i"],
+            values=v,
+            variances=e,
+        )
     )
-    mean = params.sum() / len(values)
-    return float(mean.value), math.sqrt(mean.variance)
 
 
 def average_model_results(results: Sequence[Parameters]) -> Parameters:
@@ -243,10 +246,9 @@ def average_model_results(results: Sequence[Parameters]) -> Parameters:
 
     params: Parameters = first.copy()
     for name in first:
-        value, stderr = _average_values(
-            [r[name].value for r in results],
-            [r[name].stderr for r in results],
+        value = _average_values(
+            [r[name] for r in results],
         )
-        params[name].set(value=value)
-        params[name].stderr = stderr
+        params[name].set(value=value.value)
+        params[name].stderr = value.variance
     return params

@@ -715,10 +715,10 @@ def rocking_scan(
     for roi_name, icc in callbacks.items():
         result = icc.live_fit.result
         if result is None or result.params is None:
-            logger.warning("Fit for ROI '%s' failed", roi_name)
+            raise ValueError("Fit for ROI '%s' failed", roi_name)
         else:
             fits[roi_name] = result.params
-    fit_avg = average_method(list(fits.values())) if fits else None
+    fit_avg = average_method(list(fits.values()))
 
     logger.info("Finished rocking scan, fits = %s, avg = %s", fits, fit_avg)
     return fit_avg
