@@ -396,11 +396,11 @@ class PeriodSpecIntegralsReducer(Reducer, StandardReadable):
         self._monitors = monitors
 
         self.det_integrals, self._det_integrals_setter = soft_signal_r_and_setter(
-            Array1D[np.int32], np.ndarray([], dtype=np.int32)
+            Array1D[np.int32], np.zeros_like(monitors, dtype=np.int32)
         )
         """Detector integrals, as a :py:obj:`numpy.ndarray`."""
         self.mon_integrals, self._mon_integrals_setter = soft_signal_r_and_setter(
-            Array1D[np.int32], np.ndarray([], dtype=np.int32)
+            Array1D[np.int32], np.zeros_like(detectors, dtype=np.int32)
         )
         """Monitor integrals, as a :py:obj:`numpy.ndarray`."""
         self.det_sum, self._det_sum_setter = soft_signal_r_and_setter(int, 0)

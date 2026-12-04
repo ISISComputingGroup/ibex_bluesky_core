@@ -1002,7 +1002,7 @@ async def test_period_spec_integrals_reducer(
                     [987654321, 0, 0, 0],
                 ],
             ]
-        ),
+        ).flatten(),
     )
 
     await reducer.reduce_data(simpledae)
@@ -1022,7 +1022,9 @@ async def test_period_spec_integrals_reducer(
 
 
 def test_period_spec_integrals_reducer_publishes_signals(simpledae: SimpleDae):
-    reducer = PeriodSpecIntegralsReducer(detectors=np.array([]), monitors=np.array([]))
+    reducer = PeriodSpecIntegralsReducer(
+        detectors=np.zeros((0,), dtype=np.int64), monitors=np.zeros((0,), dtype=np.int64)
+    )
     assert reducer.mon_integrals in reducer.additional_readable_signals(simpledae)
     assert reducer.det_integrals in reducer.additional_readable_signals(simpledae)
 
@@ -1068,7 +1070,7 @@ async def test_dspacing_reducer(simpledae: SimpleDae):
                     [987654321, 567, 890],
                 ],
             ]
-        ),
+        ).flatten(),
     )
 
     set_mock_value(reducer._first_det.counts, np.zeros(2, dtype=np.float32))
