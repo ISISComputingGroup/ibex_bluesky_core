@@ -234,7 +234,8 @@ def average_model_results(results: Sequence[Parameters]) -> Parameters:
 
     Returns:
         :external+lmfit:py:obj:`Parameters <lmfit.parameter.Parameters>` of averaged
-        model parameters with propagated uncertainties. The uncertainty propagation assumes uncorrelated errors, i.e. that the models are fitting non-overlapping datasets.
+        model parameters with propagated uncertainties. The uncertainty propagation assumes
+        uncorrelated errors, i.e. that the models are fitting non-overlapping datasets.
 
     """
     if not results:
