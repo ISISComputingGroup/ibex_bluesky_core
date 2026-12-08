@@ -1,3 +1,4 @@
+import math
 import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -464,10 +465,10 @@ async def test_polarising_reducer(
 
             # Calculate expected values
             intensity_up = sc.scalar(
-                value=case["up_intensity"], variance=case["up_stddev"], dtype=float
+                value=case["up_intensity"], variance=case["up_stddev"] ** 2, dtype=float
             )
             intensity_down = sc.scalar(
-                value=case["down_intensity"], variance=case["down_stddev"], dtype=float
+                value=case["down_intensity"], variance=case["down_stddev"] ** 2, dtype=float
             )
 
             expected_polarisation = calculate_polarisation(intensity_up, intensity_down)
@@ -475,11 +476,38 @@ async def test_polarising_reducer(
 
             # Verify setter was called with correct values
             mock_setter.assert_called_once_with(
-                polarisation=float(expected_polarisation.value),
-                polarisation_stddev=float(expected_polarisation.variance),
-                polarisation_ratio=float(expected_ratio.value),
-                polarisation_ratio_stddev=float(expected_ratio.variance),
+                polarisation=pytest.approx(float(expected_polarisation.value)),
+                polarisation_stddev=pytest.approx(math.sqrt(expected_polarisation.variance)),
+                polarisation_ratio=pytest.approx(float(expected_ratio.value)),
+                polarisation_ratio_stddev=pytest.approx(math.sqrt(expected_ratio.variance)),
             )
+
+
+async def test_polarising_reducer_propagates_standard_deviations(
+    test_dae: DualRunDae,
+    polarising_reducer_single: PolarisationReducer,
+):
+    """Standard deviations in, standard deviations out (up = 100 +/- 10, down = 50 +/- 5)."""
+    band_up = polarising_reducer_single.reducer_up()._wavelength_bands[0]
+    band_down = polarising_reducer_single.reducer_down()._wavelength_bands[0]
+    band_up.intensity.get_value = AsyncMock(return_value=100.0)
+    band_up.intensity_stddev.get_value = AsyncMock(return_value=10.0)
+    band_down.intensity.get_value = AsyncMock(return_value=50.0)
+    band_down.intensity_stddev.get_value = AsyncMock(return_value=5.0)
+
+    with patch.object(polarising_reducer_single._wavelength_bands[0], "setter") as mock_setter:
+        await polarising_reducer_single.reduce_data(test_dae)
+
+    # P = (a - b) / (a + b); dP/da = 2b / (a + b)^2, dP/db = -2a / (a + b)^2
+    expected_polarisation_stddev = math.sqrt(
+        (2 * 50 / 150**2 * 10) ** 2 + (2 * 100 / 150**2 * 5) ** 2
+    )
+    # R = a / b; (sigma_R / R)^2 = (sigma_a / a)^2 + (sigma_b / b)^2
+    expected_ratio_stddev = 2.0 * math.sqrt(0.1**2 + 0.1**2)
+
+    kwargs = mock_setter.call_args.kwargs
+    assert kwargs["polarisation_stddev"] == pytest.approx(expected_polarisation_stddev)
+    assert kwargs["polarisation_ratio_stddev"] == pytest.approx(expected_ratio_stddev)
 
 
 @pytest.mark.parametrize(

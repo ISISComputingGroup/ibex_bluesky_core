@@ -501,7 +501,7 @@ class MuonLifetimeReducer(Reducer, StandardReadable):
             first_spec_dataarray,
             denominator,
         ) = await asyncio.gather(
-            dae.trigger_and_get_specdata(),
+            dae.trigger_and_get_specdata(detectors=self.detectors),
             self._first_det.read_spectrum_dataarray(),
             dae.period.good_frames.get_value(),
         )

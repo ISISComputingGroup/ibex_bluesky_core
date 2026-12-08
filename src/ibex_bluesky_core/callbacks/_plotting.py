@@ -125,6 +125,8 @@ class LivePlot(_DefaultLivePlot):
 
         :meta private:
         """
+        self.yerr_data = []
+        self._mpl_errorbar_container = None
         super().start(doc)
         show_plot()
 

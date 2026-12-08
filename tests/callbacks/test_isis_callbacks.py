@@ -74,7 +74,23 @@ def test_add_human_readable_file_with_global_fields_and_specific_both_get_added(
     )
 
     assert isinstance(icc.subs[0], HumanReadableFileCallback)
-    assert icc.subs[0].fields == global_fields + specific_fields
+    assert icc.subs[0].fields == [*global_fields, x, y, *specific_fields]
+    # The caller's list must not be modified.
+    assert global_fields == ["global_1", "global_2"]
+
+
+def test_human_readable_file_fields_are_not_duplicated():
+    icc = ISISCallbacks(
+        x="X_signal",
+        y="Y_signal",
+        measured_fields=["X_signal", "other"],
+        add_plot_cb=False,
+        show_fit_on_plot=False,
+        add_peak_stats=False,
+    )
+
+    assert isinstance(icc.subs[0], HumanReadableFileCallback)
+    assert icc.subs[0].fields == ["X_signal", "other", "Y_signal"]
 
 
 def test_add_livetable_with_global_fields_and_specific_both_get_added():
@@ -97,7 +113,7 @@ def test_add_livetable_with_global_fields_and_specific_both_get_added():
     )
 
     assert isinstance(icc.subs[0], LiveTable)
-    assert icc.subs[0]._fields == global_fields + specific_fields
+    assert icc.subs[0]._fields == [*global_fields, x, y, *specific_fields]
 
 
 def test_add_livefit_then_get_livefit_property_returns_livefit():

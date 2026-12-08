@@ -8,6 +8,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 import scipy.signal as scsi
+import scipy.special
 
 from ibex_bluesky_core.callbacks import LiveFit
 from ibex_bluesky_core.fitting import (
@@ -213,15 +214,35 @@ class TestLorentzian:
             assert outp["amp"] < 0
 
         def test_sigma(self):
-            x = np.array([-1.0, 0.0, 1.0, 2.0], dtype=np.float64)
-            y = np.array([0.0, 2.0, 0.0, 0.0], dtype=np.float64)
+            x = np.linspace(-5.0, 5.0, 21)
+            y = 1.0 + 2.0 / (1 + (x / 0.5) ** 2)
             # y1 is "wider" so must have higher sigma
-            y1 = np.array([1.9, 2.0, 1.9, 1.8], dtype=np.float64)
+            y1 = 1.0 + 2.0 / (1 + (x / 2.0) ** 2)
 
             outp = Lorentzian.guess()(x, y)
             outp1 = Lorentzian.guess()(x, y1)
 
-            assert outp["sigma"] < outp1["sigma"]  # type: ignore
+            assert outp["sigma"] == pytest.approx(0.5)
+            assert outp1["sigma"] == pytest.approx(2.0)
+
+        @pytest.mark.parametrize(
+            ("amp", "background"),
+            [(-8.0, 10.0), (15.0, -10.0), (10.0, 100.0)],
+        )
+        def test_guess_and_fit_with_any_background(self, amp: float, background: float):
+            x = np.linspace(-10.0, 10.0, 41)
+            y = background + amp / (1 + ((x - 2.0) / 1.5) ** 2)
+
+            guess = Lorentzian.guess()(x, y)
+            params = lmfit.Parameters()
+            params.add_many(*guess.values())
+            result = Lorentzian.model().fit(y, params, x=x)
+
+            assert guess["center"] == pytest.approx(2.0)
+            assert guess["sigma"] == pytest.approx(1.5)
+            assert result.best_values["center"] == pytest.approx(2.0)
+            assert result.best_values["amp"] == pytest.approx(amp)
+            assert result.best_values["background"] == pytest.approx(background)
 
 
 class TestLinear:
@@ -524,7 +545,17 @@ class TestERF:
             outp = ERF.guess()(x, y)
             outp1 = ERF.guess()(x1, y)
 
-            assert outp1["stretch"] > outp["stretch"]
+            # x1 is "wider", so needs a smaller stretch
+            assert outp1["stretch"] < outp["stretch"]
+
+        @pytest.mark.parametrize("stretch", [0.25, 1.0, 4.0])
+        def test_guess_stretch_matches_data(self, stretch: float):
+            x = np.linspace(-10.0, 10.0, 2001)
+            y = 5.0 + 2.0 * scipy.special.erf(stretch * x)
+
+            outp = ERF.guess()(x, y)
+
+            assert outp["stretch"] == pytest.approx(stretch, rel=0.05)
 
 
 class TestERFC:
@@ -576,7 +607,17 @@ class TestERFC:
             outp = ERFC.guess()(x, y)
             outp1 = ERFC.guess()(x1, y)
 
-            assert outp1["stretch"] > outp["stretch"]
+            # x1 is "wider", so needs a smaller stretch
+            assert outp1["stretch"] < outp["stretch"]
+
+        @pytest.mark.parametrize("stretch", [0.25, 1.0, 4.0])
+        def test_guess_stretch_matches_data(self, stretch: float):
+            x = np.linspace(-10.0, 10.0, 2001)
+            y = 1.0 + 2.0 * scipy.special.erfc(stretch * x)
+
+            outp = ERFC.guess()(x, y)
+
+            assert outp["stretch"] == pytest.approx(stretch, rel=0.05)
 
 
 class TestTopHat:
@@ -958,7 +999,8 @@ class TestMuonMomentum:
             out = MuonMomentum.guess()(x, y)
             out1 = MuonMomentum.guess()(x1, y)
 
-            assert out["w"] < out1["w"]
+            # x is "wider" than x1, so needs a larger width
+            assert out["w"] > out1["w"]
 
         def test_muon_momentum_guess_x0(self):
             x = np.array([0, 1, 2], dtype=np.float64)

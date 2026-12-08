@@ -9,7 +9,7 @@ import lmfit
 import numpy as np
 from lmfit.models import PolynomialModel
 from numpy import typing as npt
-from scipy.special import erf, erfc, erfcinv, erfinv
+from scipy.special import erf, erfc, erfinv
 
 __all__ = [
     "ERF",
@@ -245,21 +245,23 @@ class Lorentzian(Fit):
         def guess(
             x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]
         ) -> dict[str, lmfit.Parameter]:
-            background = np.min(y)
-
-            if np.max(y) > abs(np.min(y)):
+            # Decide whether this is a peak or a dip by which extreme is further from the
+            # median, rather than comparing against zero, so that the background can be
+            # any value.
+            median = np.median(y)
+            if np.max(y) - median >= median - np.min(y):
                 amp_index = np.argmax(y)
-                amp = y[amp_index] - background
-
+                background = np.min(y)
             else:
                 amp_index = np.argmin(y)
-                amp = y[amp_index] + background
+                background = np.max(y)
 
+            amp = y[amp_index] - background
             center = x[amp_index]
 
             # Guessing. sigma using FWHM
 
-            half_max = amp / 2
+            half_max = background + amp / 2
             left_side = np.where(x < center)[0]  # x-values left of the peak
             right_side = np.where(x > center)[0]  # x-values right of the peak
 
@@ -540,40 +542,30 @@ class SlitScan(Fit):
         return guess
 
 
-def _calculate_erf_stretch(
+def _calculate_erf_width(
     x: npt.NDArray[np.float64],
     y: npt.NDArray[np.float64],
-    erfc: bool = False,
     tails: float = 0.1,
     pre_sorted: bool = False,
 ) -> float:
-    """Calculate the scaling factor needed to fit an error function (erf) to data.
+    """Estimate the width ``w`` of an error-function edge, as in ``erf((x - cen) / w)``.
 
-    This function determines how much to stretch or compress a standard error function
-    by comparing the x-range in your data to the x-range of a standard erf function
-    over the same y-value interval. Specifically:
+    This compares the x-range over which the data rises (or falls) between the
+    ``tails`` and ``1 - tails`` fractions of its y-range, with the range of ``u``
+    over which a standard ``erf(u)`` (or ``erfc(u)``) does the same. That range is
+    ``2 * erfinv(1 - 2 * tails)`` for both erf and erfc.
 
-    1. It finds two y-values in your data: y_front (at tails percentile) and
-       y_back (at 1-tails percentile)
-    2. Finds the corresponding x-values in your data for these y-values
-    3. Compares this x-range with the x-range between inverse erf(tails) and
-       inverse erf(1-tails) of a standard error function
-
-    The ratio between these ranges gives the stretch factor needed to scale
-    a standard erf function to match your data.
+    The ``stretch`` parameter used by the erf models is ``1 / width``.
 
     Args:
         x: The x-axis values of your data points.
         y: The y-axis values of your data points.
-        erfc: If True, use the complementary error function (erfc) instead of erf.
         tails: Fraction to ignore at both ends of the y-range. Default 0.1 means
               the function analyses between the 10th and 90th percentiles of the y-range.
         pre_sorted: If True, assumes x and y are already sorted by x values.
 
     Returns:
-        A scaling factor that can be used to stretch (>1) or compress (<1) a standard
-        erf function to better fit the data. This is calculated as:
-        (data x-value difference) / (inverse_erf difference)
+        The estimated width, in units of x. This is zero for flat data.
 
     """
     if not pre_sorted:
@@ -591,13 +583,13 @@ def _calculate_erf_stretch(
     x_front = x[front_i]
     x_back = x[back_i]
 
-    deltax = (
-        np.abs(erfcinv(2 * (1 - tails)) - erfcinv(2 * tails))
-        if erfc
-        else np.abs(erfinv(1 - tails) - erfinv(tails))
-    )
+    return np.abs(x_front - x_back) / (2 * erfinv(1 - 2 * tails))
 
-    return np.abs(x_front - x_back) / deltax
+
+def _guess_erf_stretch(x: npt.NDArray[np.float64], y: npt.NDArray[np.float64]) -> float:
+    width = _calculate_erf_width(x, y)
+    # Flat data has no edge to measure; use 1 rather than dividing by zero.
+    return 1.0 / width if width > 0 else 1.0
 
 
 class ERF(Fit):
@@ -644,7 +636,7 @@ class ERF(Fit):
             center = np.mean(x)
             scale = (np.max(y) - np.min(y)) / 2
             background = np.min(y) + (np.max(y) - np.min(y)) / 2
-            stretch = _calculate_erf_stretch(x, y)
+            stretch = _guess_erf_stretch(x, y)
 
             return {
                 "cen": lmfit.Parameter("cen", center),
@@ -700,7 +692,7 @@ class ERFC(Fit):
             center = np.mean(x)
             scale = (np.max(y) - np.min(y)) / 2
             background = np.min(y)
-            stretch = _calculate_erf_stretch(x, y, True)
+            stretch = _guess_erf_stretch(x, y)
 
             return {
                 "cen": lmfit.Parameter("cen", center),
@@ -992,11 +984,9 @@ class MuonMomentum(Fit):
                 x0 = x[-1]  # Picked as it can't be 0
 
             p = 1  # Expected value, not likely to change
-            erf_stretch = _calculate_erf_stretch(x, y, erfc=True, pre_sorted=True)
-            if erf_stretch == 0.0:
-                w = 0.5  # Value smaller than one when the stretch would otherwise be 0 and fault
-            else:
-                w = 1 / erf_stretch
+            w = _calculate_erf_width(x, y, pre_sorted=True)
+            if w == 0.0:
+                w = 0.5  # Flat data has no edge to measure; avoid a zero width
 
             return {
                 "b": lmfit.Parameter("b", b),

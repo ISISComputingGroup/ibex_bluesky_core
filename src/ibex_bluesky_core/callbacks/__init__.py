@@ -187,15 +187,12 @@ class ISISCallbacks:
         self._peak_stats = None
         self._com = None
         self._live_fit = None
-        if measured_fields is None:
-            measured_fields = []
         if fields_for_live_table is None:
             fields_for_live_table = []
         if fields_for_hr_file is None:
             fields_for_hr_file = []
 
-        measured_fields.append(x)
-        measured_fields.append(y)
+        measured_fields = [*(measured_fields or []), x, y]
         if yerr is not None:
             measured_fields.append(yerr)
 

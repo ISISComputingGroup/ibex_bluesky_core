@@ -187,10 +187,10 @@ class PolarisationReducer(Reducer, StandardReadable):
             intensity_up_stddev = await band_up.intensity_stddev.get_value()
             intensity_down_stddev = await band_down.intensity_stddev.get_value()
             intensity_up_sc = sc.scalar(
-                value=intensity_up, variance=intensity_up_stddev, dtype=float
+                value=intensity_up, variance=intensity_up_stddev**2, dtype=float
             )
             intensity_down_sc = sc.scalar(
-                value=intensity_down, variance=intensity_down_stddev, dtype=float
+                value=intensity_down, variance=intensity_down_stddev**2, dtype=float
             )
 
             polarisation_sc = calculate_polarisation(intensity_up_sc, intensity_down_sc)
@@ -198,8 +198,8 @@ class PolarisationReducer(Reducer, StandardReadable):
 
             polarisation_val = float(polarisation_sc.value)
             polarisation_ratio = float(polarisation_ratio_sc.value)
-            polarisation_stddev = float(polarisation_sc.variance)
-            polarisation_ratio_stddev = float(polarisation_ratio_sc.variance)
+            polarisation_stddev = math.sqrt(polarisation_sc.variance)
+            polarisation_ratio_stddev = math.sqrt(polarisation_ratio_sc.variance)
 
             wavelength_band.setter(
                 polarisation=polarisation_val,

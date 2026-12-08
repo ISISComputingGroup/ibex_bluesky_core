@@ -51,7 +51,7 @@ class HumanReadableFileCallback(CallbackBase):
 
         """
         super().__init__()
-        self.fields: list[str] = fields
+        self.fields: list[str] = list(dict.fromkeys(fields))
         self.output_dir: Path = output_dir or get_default_output_path()
         self.current_start_document: str | None = None
         self.descriptors: dict[str, EventDescriptor] = {}
@@ -124,10 +124,13 @@ class HumanReadableFileCallback(CallbackBase):
             logger.error("File has not been started yet - doing nothing")
             return doc
 
+        descriptor_id = doc[DESCRIPTOR]
+        if descriptor_id not in self.descriptors:
+            return doc
+
         logger.debug("Appending event document %s", doc.get(UID))
 
         formatted_event_data = {}
-        descriptor_id = doc[DESCRIPTOR]
         event_data = doc[DATA]
         descriptor_data = self.descriptors[descriptor_id][DATA_KEYS]
 

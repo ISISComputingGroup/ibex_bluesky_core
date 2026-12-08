@@ -637,3 +637,25 @@ async def test_lifetime_reducer_fit_fails_raises(lifetime_dae, lifetime_reducer)
         ),
     ):
         await lifetime_reducer.reduce_data(lifetime_dae)
+
+
+async def test_lifetime_reducer_only_reads_its_own_detectors(lifetime_dae, lifetime_reducer):
+    tof = sc.linspace("tof", 0, 4, num=5, unit=sc.units.ns, dtype="float64")
+    get_specdata = AsyncMock(return_value=np.ones((2, 4)))
+
+    with (
+        patch.object(lifetime_dae, "trigger_and_get_specdata", get_specdata),
+        patch.object(
+            lifetime_reducer._first_det,
+            "read_spectrum_dataarray",
+            AsyncMock(return_value=_spectrum_with_tof(tof)),
+        ),
+        patch.object(lifetime_dae.period.good_frames, "get_value", AsyncMock(return_value=1)),
+        patch("ibex_bluesky_core.devices.muon._fit_and_publish_params"),
+    ):
+        await lifetime_reducer.reduce_data(lifetime_dae)
+
+    get_specdata.assert_called_once()
+    np.testing.assert_array_equal(
+        get_specdata.call_args.kwargs["detectors"], lifetime_reducer.detectors
+    )
