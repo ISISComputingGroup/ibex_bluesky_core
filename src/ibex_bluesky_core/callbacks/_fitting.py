@@ -77,6 +77,14 @@ class LiveFit(_DefaultLiveFit):
             update_every=update_every,  # type: ignore
         )
 
+    def start(self, doc: RunStart) -> None:
+        """Clear uncertainties cache from any previous run.
+
+        :meta private:
+        """
+        self.weight_data = []
+        super().start(doc)
+
     def event(self, doc: Event) -> None:
         """When an event is received, update caches.
 
@@ -189,6 +197,10 @@ class LiveFitLogger(CallbackBase):
         :meta private:
 
         """
+        self.x_data = []
+        self.y_data = []
+        self.yerr_data = []
+
         title_format_datetime = format_time(doc)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.current_start_document = doc[UID]

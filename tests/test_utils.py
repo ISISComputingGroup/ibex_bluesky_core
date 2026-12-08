@@ -124,8 +124,9 @@ def _sum_values(values: list[float], errs: list[float | None]) -> tuple[float, f
         (
             ([1.0, 2.0, 3.0], [0.5, 0.6, 0.7]),
             ([4.0, 5.0, 6.0], [0.1, 0.2, 0.3]),
-            (2.0, 0.122),
-            (5.0, 0.015),
+            # Standard error of the mean: sqrt(sum(err**2)) / n
+            (2.0, 0.3496),
+            (5.0, 0.1247),
         ),
         (
             ([1.0, 2.0, 3.0], [0.5, None, 0.5]),
@@ -183,6 +184,24 @@ def test_average_model_results_returns_correct(
 
         assert avg.valuesdict() == pytest.approx({"c1": expected_m_value, "c0": expected_c_value})
         assert model.eval(avg, x=x) == pytest.approx(expected_m_value * x + expected_c_value)
+
+
+def test_average_model_results_stderr_scales_linearly_with_input_errors():
+    model = Linear.model()
+
+    def results(scale: float) -> list[Parameters]:
+        out = []
+        for value, err in [(1.0, 0.5), (2.0, 0.6), (3.0, 0.7)]:
+            params = model.make_params(c1=value, c0=0.0)
+            params["c1"].stderr = err * scale
+            params["c0"].stderr = 0.1 * scale
+            out.append(params)
+        return out
+
+    # A standard error must scale with the input errors, not with their squares.
+    assert utils.average_model_results(results(10.0))["c1"].stderr == pytest.approx(
+        10.0 * utils.average_model_results(results(1.0))["c1"].stderr
+    )
 
 
 def test_average_model_results_missing():

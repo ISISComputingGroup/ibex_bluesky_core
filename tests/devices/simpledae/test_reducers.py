@@ -1137,6 +1137,18 @@ def test_multi_region_interest_reducer_no_rois():
         MultiRegionOfInterestReducer(detector_spectra_rois={})
 
 
+def test_multi_region_interest_reducer_roi_names_clash_with_error_signals():
+    with pytest.raises(ValueError, match=r"ROI names clash with generated error signal names"):
+        MultiRegionOfInterestReducer(detector_spectra_rois={"a": [1], "a_err": [2]})
+
+
+async def test_period_spec_integrals_reducer_initial_shapes():
+    reducer = PeriodSpecIntegralsReducer(monitors=np.array([1]), detectors=np.array([5, 6, 7, 8]))
+
+    assert (await reducer.det_integrals.get_value()).shape == (4,)
+    assert (await reducer.mon_integrals.get_value()).shape == (1,)
+
+
 DETECTOR_SPECTRA_ROIS = {"a": [1, 2, 3], "b": [4, 5, 6], "c": [7, 8, 9]}
 
 

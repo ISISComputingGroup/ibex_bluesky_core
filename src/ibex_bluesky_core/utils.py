@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import typing
 from collections.abc import Sequence
@@ -251,5 +252,5 @@ def average_model_results(results: Sequence[Parameters]) -> Parameters:
             [r[name] for r in results],
         )
         params[name].set(value=value.value)
-        params[name].stderr = value.variance
+        params[name].stderr = math.sqrt(value.variance)
     return params
